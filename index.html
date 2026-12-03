@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Bay Live</title>
+<meta name="description" content="Live music tonight across the Bay Area, on one map.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" rel="stylesheet">
+<style>
+/* Day: ivory map, black ink. Night: charcoal map, soft white ink. Status is the only colour. */
+:root{--bg:#f6f3ee;--panel:#fffffff2;--ink:#141414;--mute:#6f6a63;--line:#1414141a;--soft:#14141408;--open:#17a34a;--closed:#dc3545;--shadow:0 1px 2px #0000000f,0 12px 40px #00000024}
+:root[data-theme=dark]{--bg:#121316;--panel:#1a1b1ff2;--ink:#f2f2f3;--mute:#9a9ca3;--line:#ffffff17;--soft:#ffffff0a;--open:#34d27b;--closed:#ff5a67;--shadow:0 1px 2px #0006,0 16px 48px #000a}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:15px/1.45 Geist,system-ui,-apple-system,sans-serif;-webkit-font-smoothing:antialiased;overflow:hidden}
+button,input{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+#map{position:fixed;inset:0}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+
+/* panel */
+.pn{position:fixed;left:16px;top:16px;bottom:16px;width:392px;background:var(--panel);backdrop-filter:blur(20px) saturate(1.4);-webkit-backdrop-filter:blur(20px) saturate(1.4);border:1px solid var(--line);border-radius:20px;box-shadow:var(--shadow);display:flex;flex-direction:column;z-index:5;transition:transform .4s cubic-bezier(.2,.8,.2,1),background .4s}
+.grab{display:none}
+.top{padding:18px 18px 12px;border-bottom:1px solid var(--line)}
+.brand{display:flex;align-items:center;justify-content:space-between;margin-bottom:14px}
+.brand h1{font-size:20px;font-weight:700;letter-spacing:-.02em;margin:0;display:flex;align-items:center;gap:8px}
+.brand h1 i{width:8px;height:8px;border-radius:50%;background:var(--closed);animation:bl 2s infinite}
+@keyframes bl{50%{opacity:.25}}
+.brand small{color:var(--mute);font-size:13px}
+.tg{width:36px;height:36px;border-radius:10px;border:1px solid var(--line);background:transparent;cursor:pointer;display:grid;place-items:center}
+.tg svg{width:16px;height:16px}
+.sb{position:relative}
+.sb svg{position:absolute;left:14px;top:50%;width:16px;height:16px;transform:translateY(-50%);color:var(--mute)}
+.sb input{width:100%;height:44px;border-radius:12px;border:1px solid transparent;background:var(--soft);padding:0 14px 0 40px;font-size:16px;outline:none;transition:.2s}
+.sb input:focus{background:transparent;border-color:var(--ink)}
+.sb input::placeholder{color:var(--mute)}
+.chips{display:flex;gap:6px;overflow-x:auto;margin-top:12px;scrollbar-width:none;padding-bottom:2px}
+.chip{flex:none;height:32px;padding:0 12px;border-radius:9px;border:1px solid var(--line);background:transparent;font-size:13px;font-weight:500;cursor:pointer;color:var(--mute);transition:.15s}
+.chip:hover{color:var(--ink)}
+.chip.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.meta-row{display:flex;justify-content:space-between;align-items:center;padding:12px 18px 6px;font-size:13px;color:var(--mute)}
+.meta-row b{color:var(--ink);font-weight:600}
+.lk{border:0;background:none;padding:6px 0;cursor:pointer;color:var(--mute);font-size:13px;font-weight:500;text-decoration:underline;text-underline-offset:3px}
+.body{flex:1;overflow-y:auto;padding:4px 10px 12px}
+.row{display:grid;grid-template-columns:52px minmax(0,1fr);gap:12px;width:100%;text-align:left;padding:12px 10px;border:0;border-radius:12px;background:transparent;cursor:pointer;transition:background .15s}
+.row:hover{background:var(--soft)}
+.row+.row{border-top:1px solid var(--line);border-radius:0}
+.row:hover+.row{border-top-color:transparent}
+.tm{font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
+.tm small{display:block;color:var(--mute);font-weight:400;font-size:12px}
+.vn{font-weight:600;display:inline-flex;align-items:center;gap:7px}
+.vn::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--closed);flex:none}
+.vn.o::before{background:var(--open);box-shadow:0 0 0 3px color-mix(in srgb,var(--open) 22%,transparent)}
+.art{margin:3px 0 1px}
+.mt{color:var(--mute);font-size:13px}
+.empty{color:var(--mute);text-align:center;padding:40px 20px}
+.foot{padding:10px 18px 14px;border-top:1px solid var(--line);color:var(--mute);font-size:12px}
+/* detail */
+.dt{padding:6px 8px}
+.dt h2{font-size:26px;letter-spacing:-.02em;line-height:1.1;margin:10px 0 8px}
+.pill{display:inline-flex;align-items:center;gap:7px;font-size:13px;font-weight:600;padding:5px 10px;border-radius:8px;background:var(--soft)}
+.pill i{width:7px;height:7px;border-radius:50%;background:var(--closed)}
+.pill.o i{background:var(--open)}
+.bill{list-style:none;margin:18px 0;padding:0}
+.bill li{display:grid;grid-template-columns:64px minmax(0,1fr) auto;gap:10px;padding:12px 0;border-top:1px solid var(--line);align-items:baseline}
+.pr{color:var(--mute);font-variant-numeric:tabular-nums;white-space:nowrap}
+.acts{display:flex;gap:8px;flex-wrap:wrap}
+.btn{display:inline-flex;align-items:center;gap:8px;height:44px;padding:0 16px;border-radius:12px;font-weight:600;text-decoration:none;border:1px solid var(--line);color:var(--ink);background:transparent}
+.btn.p{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.btn svg{width:16px;height:16px}
+
+/* markers */
+.mk{position:relative;display:flex;align-items:center;gap:6px;border:0;background:none;padding:0;cursor:pointer}
+.mk .d{width:14px;height:14px;border-radius:50%;background:var(--closed);border:2.5px solid var(--bg);box-shadow:0 1px 4px #0004;position:relative;flex:none;transition:transform .2s}
+.mk.o .d{background:var(--open)}
+.mk.o .d::after{content:"";position:absolute;inset:-3px;border-radius:50%;border:2px solid var(--open);animation:pu 2.2s ease-out infinite}
+@keyframes pu{from{transform:scale(1);opacity:.7}to{transform:scale(2.6);opacity:0}}
+.mk .lb{display:flex;flex-direction:column;text-align:left;white-space:nowrap;color:var(--ink);background:var(--panel);padding:4px 9px 5px;border-radius:8px;box-shadow:0 1px 3px #0002;border-bottom:2px solid var(--closed);transition:opacity .2s;line-height:1.25}
+.mk .lb b{font-size:13px;font-weight:600}
+.mk .lb em{font-style:normal;font-size:12px;color:var(--mute);max-width:190px;overflow:hidden;text-overflow:ellipsis}
+.mk.o .lb{border-bottom-color:var(--open)}
+.mk.sel .lb em{color:inherit;opacity:.75}
+.mk:hover .d,.mk.sel .d{transform:scale(1.3)}
+.mk.sel .lb{background:var(--ink);color:var(--bg)}
+.far .mk:not(.sel) .lb{opacity:0;pointer-events:none}
+.mk.dim{opacity:.25}
+.maplibregl-ctrl-group{border-radius:12px!important;box-shadow:var(--shadow)!important;background:var(--panel)!important}
+.maplibregl-ctrl-group button{width:36px!important;height:36px!important}
+:root[data-theme=dark] .maplibregl-ctrl-group button span{filter:invert(1)}
+.maplibregl-ctrl-attrib{font-size:11px;background:var(--panel)!important;color:var(--mute)}
+:root[data-theme=dark] .maplibregl-ctrl-attrib a{color:var(--mute)}
+
+@media(max-width:760px){
+ .pn{left:0;right:0;top:auto;bottom:0;width:auto;height:72dvh;border-radius:20px 20px 0 0;transform:translateY(calc(100% - 178px));padding-bottom:env(safe-area-inset-bottom)}
+ .pn.up{transform:none}
+ .grab{display:block;width:100%;height:20px;border:0;background:none;cursor:pointer;position:relative;flex:none}
+ .grab::after{content:"";position:absolute;left:50%;top:8px;width:38px;height:5px;border-radius:3px;background:var(--line);transform:translateX(-50%)}
+ .top{padding-top:4px}
+ .brand{margin-bottom:10px}
+}
+</style>
+</head>
+<body>
+<div id="map"></div>
+<aside class="pn" id="pn" aria-label="Live music tonight">
+  <button class="grab" id="grab" type="button" aria-label="Expand"></button>
+  <div class="top">
+    <div class="brand"><div><h1><i id="li"></i>Bay Live</h1><small id="clock">Live music tonight</small></div>
+      <button class="tg" id="tg" type="button" aria-label="Switch light or dark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg></button></div>
+    <form class="sb" id="f"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input id="q" type="search" placeholder="Jazz tonight in Oakland" aria-label="Search" autocomplete="off"></form>
+    <div class="chips" id="chips"></div>
+  </div>
+  <div id="view"></div>
+  <div class="foot">Venues are real. Tonight's lineups, prices and hours are sample data while the live feed is built.</div>
+</aside>
+<script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+<script>
+{
+const $=id=>document.getElementById(id);
+const V=[
+ ["fill","The Fillmore","San Francisco",37.7840,-122.4330,["rock","indie"],[19,24],[["8:00","Velvet Static","$45"],["9:15","Harbor Lights","incl."]]],
+ ["gamh","Great American Music Hall","San Francisco",37.7849,-122.4189,["indie","folk"],[19,24],[["8:30","June Meridian","$32"]]],
+ ["ind","The Independent","San Francisco",37.7755,-122.4378,["indie","electronic"],[19,26],[["9:00","Nightglass","$28"],["10:30","Kilo Rae (DJ set)","incl."]]],
+ ["both","Bottom of the Hill","San Francisco",37.7650,-122.3962,["punk","rock"],[20,26],[["8:30","Rust Choir","$18"],["9:45","The Pale Saints of Potrero","incl."]]],
+ ["chap","The Chapel","San Francisco",37.7602,-122.4214,["soul","indie"],[19,25],[["9:00","Marisol and the Low Tide","$25"]]],
+ ["sfj","SFJAZZ Center","San Francisco",37.7763,-122.4216,["jazz"],[18,23],[["7:30","Dana Okafor Quartet","$55"]]],
+ ["bimbo","Bimbo's 365 Club","San Francisco",37.8037,-122.4157,["swing","rock"],[19,24],[["8:00","Lucky Seven Orchestra","$35"]]],
+ ["rick","Rickshaw Stop","San Francisco",37.7764,-122.4199,["indie","dj"],[20,26],[["9:00","Paper Comets","$15"],["11:00","DJ Moonmilk","incl."]]],
+ ["boom","Boom Boom Room","San Francisco",37.7832,-122.4342,["funk","blues","dj"],[20,26],[["9:30","Fillmore Funk Society","$20"]]],
+ ["bisc","Biscuits & Blues","San Francisco",37.7875,-122.4093,["blues"],[18,24],[["7:00","Sweet Earl Jackson","$22"],["9:30","Sweet Earl Jackson","$22"]]],
+ ["brick","Brick & Mortar Music Hall","San Francisco",37.7695,-122.4200,["rock","hip hop"],[20,26],[["8:30","Concrete Bloom","$20"]]],
+ ["dna","DNA Lounge","San Francisco",37.7712,-122.4128,["electronic","dj"],[21,28],[["10:00","Club Static: DJ Verra","$15"]]],
+ ["knock","The Knockout","San Francisco",37.7451,-122.4197,["punk","dj"],[18,26],[["9:00","Mission Snakes","$10"]]],
+ ["utah","Hotel Utah Saloon","San Francisco",37.7795,-122.3984,["folk","open mic"],[17,25],[["8:00","Open mic night","free"]]],
+ ["fox","Fox Theater","Oakland",37.8083,-122.2700,["rock","indie"],[18,24],[["8:00","Golden Hour Machine","$48"]]],
+ ["yosh","Yoshi's","Oakland",37.7955,-122.2780,["jazz","soul"],[17,24],[["7:30","Renee Tull Trio","$38"],["9:30","Renee Tull Trio","$38"]]],
+ ["parish","The New Parish","Oakland",37.8065,-122.2715,["hip hop","reggae"],[20,26],[["9:00","Lake Merritt Sound System","$20"]]],
+ ["star","Starline Social Club","Oakland",37.8127,-122.2729,["indie","dj"],[17,26],[["9:00","Soft Static","$15"],["11:00","DJ Westbrook","free"]]],
+ ["cry","Crybaby","Oakland",37.8090,-122.2690,["hip hop","dj"],[21,26],[["10:00","Telegraph Thursdays (DJ)","$10"]]],
+ ["uptown","Uptown Nightclub","Oakland",37.8110,-122.2675,["punk","rock"],[19,26],[["9:00","Broken Bridges","$12"]]],
+ ["freight","Freight & Salvage","Berkeley",37.8697,-122.2680,["folk","bluegrass"],[18,23],[["8:00","The Hollow Pines","$30"]]],
+ ["uct","UC Theatre","Berkeley",37.8710,-122.2700,["rock","electronic"],[19,24],[["8:00","Neon Fathom","$40"]]],
+ ["corner","Cornerstone","Berkeley",37.8667,-122.2589,["indie","dj"],[18,26],[["9:00","Shattuck Avenue Kids","$18"]]],
+ ["gilman","924 Gilman","Berkeley",37.8800,-122.2990,["punk"],[19,23],[["7:30","Teenage Static","$12"]]],
+ ["ivy","Ivy Room","Albany",37.8920,-122.2970,["rock","country"],[17,26],[["8:30","Solano Avenue Ramblers","$15"]]],
+ ["greek","Greek Theatre","Berkeley",37.8736,-122.2545,["rock"],[0,0],[]]
+].map(([id,name,city,lat,lng,g,h,bill])=>({id,name,city,lat,lng,g,h,bill}));
+const GEN=["rock","jazz","indie","punk","folk","blues","soul","funk","hip hop","electronic","dj","reggae","country","swing","bluegrass"];
+const CITIES={"san francisco":"San Francisco","sf":"San Francisco","oakland":"Oakland","berkeley":"Berkeley","albany":"Albany"};
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const laNow=()=>{const p=new Intl.DateTimeFormat("en-US",{timeZone:"America/Los_Angeles",hour:"numeric",minute:"numeric",hourCycle:"h23"}).formatToParts(new Date());return +p.find(x=>x.type==="hour").value+(+p.find(x=>x.type==="minute").value)/60};
+const isOpen=v=>{if(!v.h[1])return false;const n=laNow();return (n>=v.h[0]&&n<v.h[1])||(n+24>=v.h[0]&&n+24<v.h[1])};
+const fmtH=x=>{x%=24;return (x%12||12)+(x>=12?" pm":" am")};
+const num=t=>parseFloat(t.replace(":","."));
+const mob=()=>innerWidth<=760;
+let filt={},sel=null;
+const parse=q=>{const s=q.toLowerCase();const f={genres:GEN.filter(g=>s.includes(g)),city:null,openOnly:/\bnow\b|open tonight/.test(s),free:/free|cheap/.test(s)};
+ for(const k in CITIES)if(new RegExp("\\b"+k+"\\b").test(s)){f.city=CITIES[k];break}
+ f.words=s.replace(/\b(tonight|in|with|a|the|open|now|free|cheap|or|show|shows|music|live|near|me)\b/g," ").split(/\s+/).filter(w=>w.length>2&&!GEN.includes(w)&&!CITIES[w]);return f};
+const match=v=>{if(filt.city&&v.city!==filt.city)return false;
+ if(filt.genres&&filt.genres.length&&!filt.genres.some(g=>v.g.includes(g)))return false;
+ if(filt.openOnly&&!isOpen(v))return false;
+ if(filt.free&&!v.bill.some(b=>b[2]==="free"||parseInt(b[2].slice(1))<=15))return false;
+ if(filt.words&&filt.words.length&&!filt.genres.length&&!filt.city){const hay=(v.name+" "+v.bill.map(b=>b[1]).join(" ")).toLowerCase();if(!filt.words.some(w=>hay.includes(w)))return false}
+ return true};
+
+/* theme: ivory by day, charcoal by night, recoloured from one base style */
+const PAL={light:{bg:"#f3efe8",water:"#cfdde3",park:"#e3e8da",bld:"#e8e2d8",road:"#ffffff",cas:"#ddd6ca",rail:"#d6cfc3",txt:"#6b665e",halo:"#f3efe8",bnd:"#c9c1b4"},
+ dark:{bg:"#16171b",water:"#0b0c0f",park:"#191c1c",bld:"#1d1e23",road:"#2a2c32",cas:"#16171b",rail:"#24262b",txt:"#8c9099",halo:"#16171b",bnd:"#34363d"}};
+let mode=null,manual=null;
+const night=()=>{const h=laNow();return h<7||h>=17};
+const set=(m,id,p,v)=>{try{m.setPaintProperty(id,p,v)}catch(e){}};
+const recolor=()=>{if(!map.isStyleLoaded())return;const c=PAL[mode];
+ for(const l of map.getStyle().layers){const id=l.id.toLowerCase();
+  if(l.type==="background")set(map,l.id,"background-color",c.bg);
+  else if(l.type==="fill"){set(map,l.id,"fill-color",/water|ocean|lake/.test(id)?c.water:/park|wood|grass|landcover|forest|cemetery/.test(id)?c.park:/building/.test(id)?c.bld:c.bg);if(/building/.test(id))set(map,l.id,"fill-outline-color",c.cas)}
+  else if(l.type==="fill-extrusion")set(map,l.id,"fill-extrusion-color",c.bld);
+  else if(l.type==="line")set(map,l.id,"line-color",/water|river|stream|canal/.test(id)?c.water:/casing/.test(id)?c.cas:/rail|transit/.test(id)?c.rail:/boundary|admin/.test(id)?c.bnd:c.road);
+  else if(l.type==="symbol"){set(map,l.id,"text-color",/water/.test(id)?(mode==="dark"?"#3c4a56":"#7d97a3"):c.txt);set(map,l.id,"text-halo-color",c.halo);set(map,l.id,"icon-opacity",.55)}}};
+const applyTheme=()=>{const m=manual||(night()?"dark":"light");if(m===mode)return;mode=m;document.documentElement.dataset.theme=m;recolor()};
+
+/* map */
+const map=new maplibregl.Map({container:"map",style:"https://tiles.openfreemap.org/styles/positron",bounds:[[-122.47,37.735],[-122.25,37.895]],fitBoundsOptions:{padding:pad()},attributionControl:{compact:true},dragRotate:false,pitchWithRotate:false});
+function pad(){return mob()?{top:40,bottom:220,left:30,right:30}:{top:60,bottom:60,left:440,right:60}}
+map.touchZoomRotate.disableRotation();
+map.addControl(new maplibregl.NavigationControl({showCompass:false}),"top-right");
+map.addControl(new maplibregl.GeolocateControl({positionOptions:{enableHighAccuracy:true},trackUserLocation:false}),"top-right");
+map.on("styledata",recolor);
+const markers={};
+V.forEach(v=>{const el=document.createElement("button");el.type="button";el.className="mk";el.setAttribute("aria-label",v.name);el.innerHTML=`<span class="d"></span><span class="lb"><b>${esc(v.name)}</b>${v.bill.length?`<em>${esc(v.bill[0][0])} pm · ${esc(v.bill[0][1])}</em>`:""}</span>`;
+ el.addEventListener("click",e=>{e.stopPropagation();select(v.id)});
+ markers[v.id]={el,m:new maplibregl.Marker({element:el,anchor:"left",offset:[-7,0]}).setLngLat([v.lng,v.lat]).addTo(map)}});
+const zoomCls=()=>$("map").classList.toggle("far",map.getZoom()<13.2);
+map.on("zoom",zoomCls);zoomCls();
+const paintMarkers=()=>V.forEach(v=>{const el=markers[v.id].el;el.classList.toggle("o",isOpen(v));el.classList.toggle("sel",sel===v.id);el.classList.toggle("dim",!match(v));markers[v.id].m.getElement().style.zIndex=sel===v.id?10:isOpen(v)?2:1});
+
+/* panel */
+const list=()=>{const rows=V.filter(v=>match(v)&&v.bill.length).map(v=>({v,b:v.bill[0]})).sort((a,b)=>(isOpen(b.v)-isOpen(a.v))||num(a.b[0])-num(b.b[0]));
+ const open=rows.filter(r=>isOpen(r.v)).length;
+ $("view").innerHTML=`<div class="meta-row"><span><b>${rows.length}</b> shows tonight · <b>${open}</b> open now</span><button class="lk" id="clr" type="button">Reset</button></div><div class="body">${rows.length?rows.map(({v,b})=>`<button class="row" data-id="${v.id}" type="button"><div class="tm">${esc(b[0])}<small>pm</small></div><div><div class="vn ${isOpen(v)?"o":""}">${esc(v.name)}</div><div class="art">${esc(b[1])}${v.bill.length>1?` <span class="mt">+${v.bill.length-1}</span>`:""}</div><div class="mt">${esc(v.city)} · ${esc(v.g.join(", "))} · ${esc(b[2])}</div></div></button>`).join(""):`<div class="empty">Nothing matches that yet.<br>Try rock, jazz in Oakland, or free.</div>`}</div>`;
+ $("view").querySelectorAll(".row").forEach(r=>r.onclick=()=>select(r.dataset.id));
+ $("clr").onclick=reset};
+const detail=v=>{const o=isOpen(v),dest=`${v.lat},${v.lng}`;
+ $("view").innerHTML=`<div class="body"><div class="dt"><button class="lk" id="bk" type="button">← All shows</button><h2>${esc(v.name)}</h2><span class="pill ${o?"o":""}"><i></i>${o?"Open now":"Closed now"}${v.h[1]?` · ${fmtH(v.h[0])} to ${fmtH(v.h[1])}`:" · off season"}</span><p class="mt">${esc(v.city)} · ${esc(v.g.join(", "))}</p>${v.bill.length?`<ul class="bill">${v.bill.map(b=>`<li><span class="tm">${esc(b[0])} pm</span><span>${esc(b[1])}</span><span class="pr">${esc(b[2])}</span></li>`).join("")}</ul>`:`<p class="mt" style="margin:18px 0">No shows listed tonight.</p>`}
+ <div class="acts"><a class="btn p" href="https://www.google.com/maps/dir/?api=1&destination=${dest}" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m3 11 19-9-9 19-2-8-8-2z"/></svg>Directions</a><a class="btn" href="https://maps.apple.com/?daddr=${dest}" target="_blank" rel="noopener">Apple Maps</a></div></div></div>`;
+ $("bk").onclick=()=>{sel=null;list();paintMarkers()}};
+const select=id=>{const v=V.find(x=>x.id===id);sel=id;detail(v);paintMarkers();$("pn").classList.add("up");
+ map.flyTo({center:[v.lng,v.lat],zoom:Math.max(map.getZoom(),15),padding:mob()?{bottom:innerHeight*.72,top:0,left:0,right:0}:{left:420,top:0,right:0,bottom:0},duration:1100,essential:true})};
+const reset=()=>{$("q").value="";$("chips").querySelectorAll(".chip").forEach(c=>c.classList.remove("on"));filt={};sel=null;refresh()};
+const refresh=()=>{list();paintMarkers()};
+
+/* controls */
+const PRE=["Open now","Jazz","Rock","Punk","DJ","Hip hop","Folk","Oakland","Berkeley","San Francisco","Free or cheap"];
+$("chips").innerHTML=PRE.map(p=>`<button class="chip" type="button">${p}</button>`).join("");
+$("chips").querySelectorAll(".chip").forEach(c=>c.onclick=()=>{c.classList.toggle("on");const q=[...$("chips").querySelectorAll(".chip.on")].map(x=>x.textContent).join(" ");$("q").value=q;filt=parse(q);sel=null;refresh()});
+$("f").onsubmit=e=>{e.preventDefault();$("chips").querySelectorAll(".chip").forEach(c=>c.classList.remove("on"));filt=parse($("q").value);sel=null;refresh();$("q").blur()};
+$("q").oninput=()=>{filt=parse($("q").value);sel=null;refresh()};
+$("q").onfocus=()=>$("pn").classList.add("up");
+$("grab").onclick=()=>$("pn").classList.toggle("up");
+$("tg").onclick=()=>{manual=(mode==="dark"?"light":"dark");applyTheme()};
+document.addEventListener("keydown",e=>{if(e.key==="Escape"&&sel){sel=null;list();paintMarkers()}});
+map.on("click",()=>{if(mob())$("pn").classList.remove("up")});
+const tick=()=>{$("clock").textContent=new Intl.DateTimeFormat("en-US",{timeZone:"America/Los_Angeles",weekday:"long",hour:"numeric",minute:"2-digit"}).format(new Date())+" · Bay Area";applyTheme()};
+tick();refresh();
+setInterval(()=>{tick();if(sel)detail(V.find(x=>x.id===sel));else list();paintMarkers()},60000);
+}
+</script>
+</body>
+</html>
